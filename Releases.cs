@@ -142,7 +142,7 @@ static class Releases
 
     static Releases()
     {
-        Http.DefaultRequestHeaders.UserAgent.ParseAdd("LlamaUpdater/2.0");
+        Http.DefaultRequestHeaders.UserAgent.ParseAdd("LlamaUpdater/3");
         Http.DefaultRequestHeaders.Accept.ParseAdd("application/vnd.github+json");
     }
 
