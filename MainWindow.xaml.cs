@@ -338,6 +338,8 @@ public partial class MainWindow : FluentWindow
             string? localProblem = null;
             var pageTask = Releases.List(1);
             var stableTask = Releases.LatestStable();
+            // If the page request fails first, this task is never awaited; observe its failure so it is not rethrown later.
+            _ = stableTask.ContinueWith(t => _ = t.Exception, TaskContinuationOptions.OnlyOnFaulted);
             if (readLocal)
             {
                 try { await ReadLocal(); }
