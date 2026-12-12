@@ -1,0 +1,102 @@
+using System.Windows;
+using System.Windows.Media;
+using Wpf.Ui.Controls;
+
+namespace LlamaUpdater;
+
+public partial class AboutWindow : FluentWindow
+{
+    readonly MarkdownRenderer renderer;
+    readonly AppSettings settings;
+    readonly Func<AppRelease, Task<bool>> applyUpdate;
+    AppRelease? newer;
+
+    internal AboutWindow(AppSettings settings, MarkdownRenderer renderer, Func<AppRelease, Task<bool>> applyUpdate)
+    {
+        InitializeComponent();
+        this.settings = settings;
+        this.renderer = renderer;
+        this.applyUpdate = applyUpdate;
+        VersionText.Text = $"版本 {SelfUpdate.CurrentText} · .NET 8 · WPF UI";
+        AutoCheckBox.IsChecked = settings.CheckForUpdates;
+    }
+
+    async void OnLoaded(object sender, RoutedEventArgs e)
+    {
+        if (SystemParameters.ClientAreaAnimation)
+        {
+            Motion.Enter(Hero, 0, 10, 340);
+            Motion.Enter(UpdateCards, 60, 10, 340);
+            Motion.Enter(NotesCard, 120, 14, 380);
+        }
+        await Check();
+    }
+
+    async Task Check()
+    {
+        Ring.Visibility = Visibility.Visible;
+        CheckButton.IsEnabled = false;
+        UpdateButton.Visibility = Visibility.Collapsed;
+        StateIcon.Symbol = SymbolRegular.ArrowSync24;
+        StateTitle.Text = "正在检查更新…";
+        StateDetail.Text = SelfUpdate.ProjectUrl;
+        try
+        {
+            var history = await SelfUpdate.History();
+            newer = SelfUpdate.Newer(history);
+            if (newer is not null)
+            {
+                StateIcon.Symbol = SymbolRegular.ArrowCircleDown24;
+                StateTitle.Text = $"发现新版本 {newer.Tag}";
+                StateDetail.Text = $"当前 {SelfUpdate.CurrentText} · 下载 {newer.Executable!.Size / 1048576d:F0} MB · 完成后自动重启";
+                UpdateButton.Visibility = Visibility.Visible;
+            }
+            else
+            {
+                StateIcon.Symbol = SymbolRegular.CheckmarkCircle24;
+                StateTitle.Text = "已是最新版本";
+                StateDetail.Text = history.Length == 0 ? "项目尚未发布任何版本" : $"最新发布 {history[0].Tag} · 检查于 {DateTime.Now:HH:mm}";
+            }
+            NotesViewer.Document = Render(history.Length == 0 ? "暂无发布记录。" : SelfUpdate.Changelog(history));
+        }
+        catch (Exception failure)
+        {
+            StateIcon.Symbol = SymbolRegular.ErrorCircle24;
+            StateTitle.Text = "无法检查更新";
+            StateDetail.Text = failure.Message;
+            NotesViewer.Document = Render($"无法从 GitHub 读取更新日志。\n\n[在浏览器中查看]({SelfUpdate.ProjectUrl}/releases)");
+        }
+        finally
+        {
+            Ring.Visibility = Visibility.Collapsed;
+            CheckButton.IsEnabled = true;
+        }
+    }
+
+    System.Windows.Documents.FlowDocument Render(string markdown)
+    {
+        try { return renderer.Render(markdown); }
+        catch (Exception) { return new System.Windows.Documents.FlowDocument(new System.Windows.Documents.Paragraph(new System.Windows.Documents.Run(markdown))); }
+    }
+
+    async void CheckClicked(object sender, RoutedEventArgs e) => await Check();
+
+    async void UpdateClicked(object sender, RoutedEventArgs e)
+    {
+        if (newer is null) return;
+        var release = newer;
+        Close();
+        await applyUpdate(release);
+    }
+
+    void ProjectClicked(object sender, RoutedEventArgs e)
+    {
+        try { Releases.OpenInBrowser(SelfUpdate.ProjectUrl); } catch (Exception) { }
+    }
+
+    void AutoCheckChanged(object sender, RoutedEventArgs e)
+    {
+        settings.CheckForUpdates = AutoCheckBox.IsChecked == true;
+        settings.Save();
+    }
+}
