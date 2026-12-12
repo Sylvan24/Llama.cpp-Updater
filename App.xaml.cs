@@ -1,17 +1,21 @@
+using System.Diagnostics;
 using System.IO;
 using System.Windows;
 using System.Windows.Media;
-using Wpf.Ui.Appearance;
+using System.Windows.Media.Animation;
 
 namespace LlamaUpdater;
 
 public partial class App : Application
 {
-    /// <summary>Raised after the light/dark theme switched and the badge palette was updated.</summary>
-    public static event Action? ThemeApplied;
-
     protected override void OnStartup(StartupEventArgs e)
     {
+        // Rendering choices are process-wide and must be set before the first window exists.
+        var settings = AppSettings.Current;
+        if (settings.Render == RenderMode.Software) RenderOptions.ProcessRenderMode = System.Windows.Interop.RenderMode.SoftwareOnly;
+        if (settings.FrameRate > 0)
+            Timeline.DesiredFrameRateProperty.OverrideMetadata(typeof(Timeline), new FrameworkPropertyMetadata { DefaultValue = settings.FrameRate });
+
         base.OnStartup(e);
         // Last line of defence: log and report instead of vanishing.
         DispatcherUnhandledException += (_, args) =>
@@ -24,13 +28,15 @@ public partial class App : Application
         };
         AppDomain.CurrentDomain.UnhandledException += (_, args) => { if (args.ExceptionObject is Exception ex) Log(ex); };
         TaskScheduler.UnobservedTaskException += (_, args) => { Log(args.Exception); args.SetObserved(); };
-        ApplicationThemeManager.ApplySystemTheme(true);
-        ApplyPalette();
-        ApplicationThemeManager.Changed += (_, _) =>
-        {
-            ApplyPalette();
-            ThemeApplied?.Invoke();
-        };
+        Appearance.Initialize();
+    }
+
+    /// <summary>Starts a fresh copy of the app and closes this one (for settings that only apply at startup).</summary>
+    public static void Restart()
+    {
+        if (Environment.ProcessPath is { } exe && exe.EndsWith(".exe", StringComparison.OrdinalIgnoreCase))
+            Process.Start(new ProcessStartInfo(exe) { UseShellExecute = false, WorkingDirectory = AppContext.BaseDirectory });
+        Current.Shutdown();
     }
 
     static string Log(Exception exception)
@@ -43,19 +49,5 @@ public partial class App : Application
         }
         catch (IOException) { }
         return path;
-    }
-
-    static void ApplyPalette()
-    {
-        bool dark = ApplicationThemeManager.GetAppTheme() != ApplicationTheme.Light;
-        void Set(string key, string color) =>
-            Current.Resources[key] = new SolidColorBrush((Color)ColorConverter.ConvertFromString(color)!);
-        Set("BadgeNvInk", dark ? "#A4DC4E" : "#3D6B00");
-        Set("BadgeNvBack", dark ? "#2E76B900" : "#2476B900");
-        Set("BadgeMoeInk", dark ? "#CDB3FF" : "#6236C4");
-        Set("BadgeMoeBack", dark ? "#33A47BFF" : "#1F7B4FE0");
-        Set("BadgeQwenInk", dark ? "#99CCFF" : "#1A5BA8");
-        Set("BadgeQwenBack", dark ? "#333B8EEA" : "#1F3B8EEA");
-        Set("CodeInk", dark ? "#F2BE85" : "#9A4A00");
     }
 }

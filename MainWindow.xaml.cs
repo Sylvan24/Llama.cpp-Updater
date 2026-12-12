@@ -27,7 +27,7 @@ public partial class MainWindow : FluentWindow
     readonly Queue<string> diagnosticEvents = new();
     readonly SpeedMeter meter = new();
     readonly MarkdownRenderer renderer;
-    readonly AppSettings settings = AppSettings.Load();
+    static AppSettings settings => AppSettings.Current;
     readonly Dictionary<string, string> translations = new(StringComparer.Ordinal);
     Installation installation = new(AppContext.BaseDirectory);
     CancellationTokenSource? transfer, runtimeRequest, translateRequest, noticeTimer;
@@ -41,7 +41,8 @@ public partial class MainWindow : FluentWindow
     Version? cloudCuda;
     ReleaseChoice? SelectedRelease => ReleaseList.SelectedItem as ReleaseChoice;
     Package? SelectedPackage => CudaPicker.SelectedItem as Package;
-    static bool Animate => SystemParameters.ClientAreaAnimation;
+    static bool Animate => Motion.Enabled;
+    public bool IsBusy => busy;
 
     public MainWindow()
     {
@@ -65,14 +66,14 @@ public partial class MainWindow : FluentWindow
         suppressEvents = false;
         ShowRelease(null);
         UpdateControls();
-        App.ThemeApplied += () => Dispatcher.BeginInvoke(RenderNotes);
+        Appearance.Applied += () => Dispatcher.BeginInvoke(RenderNotes);
+        Appearance.Attach(this, Shell);
     }
 
     async void OnLoaded(object sender, RoutedEventArgs e)
     {
         if (loaded) return;
         loaded = true;
-        SystemThemeWatcher.Watch(this, WindowBackdropType.Mica, true);
         if (Animate) Motion.Enter(Root, 0, 14, 420);
         // Paint the cached list instantly; the network refresh replaces it a moment later.
         if (Releases.CachedFirstPage() is { Length: > 0 } cached)
@@ -83,7 +84,7 @@ public partial class MainWindow : FluentWindow
         }
         _ = DetectGpu();
         _ = Task.Run(SelfUpdate.CleanupOld);
-        if (settings.CheckForUpdates) _ = CheckSelfUpdate();
+        if (settings.Update != UpdateMode.Off) _ = CheckSelfUpdate();
         await Refresh(true);
     }
 
@@ -236,7 +237,7 @@ public partial class MainWindow : FluentWindow
     /// <summary>First paint of the list: rows slide in one after another.</summary>
     void RowLoaded(object sender, RoutedEventArgs e)
     {
-        if (!animateRows || !Animate || sender is not ListBoxItem row) return;
+        if (!animateRows || !Motion.Stagger || sender is not ListBoxItem row) return;
         int index = ReleaseList.ItemContainerGenerator.IndexFromContainer(row);
         if (index is < 0 or > 14) return;
         Motion.Enter(row, index * 32, 12, 380, horizontal: true);
@@ -896,8 +897,19 @@ public partial class MainWindow : FluentWindow
             if (!SelfUpdate.IsNewer(newer)) return;
             pendingUpdate = newer!;
             UpdateDot.Visibility = Visibility.Visible;
-            AboutText.Text = "有更新";
-            if (newer!.Tag == settings.SkippedVersion) return;
+            AboutButton.ToolTip = $"有新版本 {newer!.Tag} · 关于、检查更新与更新日志";
+            if (newer.Tag == settings.SkippedVersion) return;
+            if (settings.Update == UpdateMode.Auto)
+            {
+                // Wait for the startup refresh (or any running action) to finish, then update without asking.
+                for (int i = 0; i < 240 && busy; i++) await Task.Delay(500);
+                if (!busy)
+                {
+                    Notify($"正在自动更新到 {newer.Tag}", "完成后会自动重启。可在设置中关闭自动更新。", InfoBarSeverity.Informational);
+                    await ApplySelfUpdate(newer);
+                    return;
+                }
+            }
             UpdateTitle.Text = $"llama.cpp 更新器有新版本 {newer.Tag}";
             UpdateDetail.Text = $"当前 {SelfUpdate.CurrentText} · {newer.Size / 1048576d:F0} MB · 一键下载替换，完成后自动重启";
             UpdateBanner.Visibility = Visibility.Visible;
@@ -907,7 +919,10 @@ public partial class MainWindow : FluentWindow
     }
 
     void AboutClicked(object sender, RoutedEventArgs e) =>
-        new AboutWindow(settings, renderer, ApplySelfUpdate) { Owner = this }.ShowDialog();
+        new AboutWindow(renderer, ApplySelfUpdate) { Owner = this }.ShowDialog();
+
+    void SettingsClicked(object sender, RoutedEventArgs e) =>
+        new SettingsWindow(installation.PackageFolder) { Owner = this }.ShowDialog();
 
     void SkipUpdateClicked(object sender, RoutedEventArgs e)
     {
@@ -987,28 +1002,6 @@ public partial class MainWindow : FluentWindow
         InstallButton.Content = SelectedRelease is { } item && localTag is not null
             ? item.Build.Tag == localTag ? "重新安装" : BuildNumber(item.Build.Tag) > BuildNumber(localTag) ? "更新到此版本" : "安装此版本"
             : "安装此版本";
-    }
-}
-
-/// <summary>Fluent-style entrance motion: fade in while sliding a few pixels, decelerating.</summary>
-static class Motion
-{
-    public static void Enter(UIElement element, int delayMs, double offset, int durationMs, bool horizontal = false)
-    {
-        var duration = TimeSpan.FromMilliseconds(durationMs);
-        var begin = TimeSpan.FromMilliseconds(delayMs);
-        var opacity = new DoubleAnimation(0, 1, duration)
-        {
-            BeginTime = begin, EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut }, FillBehavior = FillBehavior.Stop
-        };
-        if (delayMs > 0) element.Opacity = 0;
-        opacity.Completed += (_, _) => element.Opacity = 1;
-        element.BeginAnimation(UIElement.OpacityProperty, opacity);
-        if (offset == 0) return;
-        if (element.RenderTransform is not TranslateTransform slide || slide.IsFrozen)
-            element.RenderTransform = slide = new TranslateTransform();
-        var move = new DoubleAnimation(offset, 0, duration) { BeginTime = begin, EasingFunction = new QuinticEase { EasingMode = EasingMode.EaseOut } };
-        slide.BeginAnimation(horizontal ? TranslateTransform.XProperty : TranslateTransform.YProperty, move);
     }
 }
 

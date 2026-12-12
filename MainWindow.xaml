@@ -3,7 +3,7 @@
  xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
  xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml"
  Title="llama.cpp 更新器" Icon="AppIcon.ico" Width="1280" Height="860" MinWidth="1040" MinHeight="680"
- WindowStartupLocation="CenterScreen" ExtendsContentIntoTitleBar="True" WindowBackdropType="Mica" WindowCornerPreference="Round"
+ WindowStartupLocation="CenterScreen" ExtendsContentIntoTitleBar="True" WindowCornerPreference="Round"
  FontFamily="{StaticResource UiFont}" FontSize="14" Foreground="{DynamicResource TextFillColorPrimaryBrush}"
  TextOptions.TextFormattingMode="Ideal" UseLayoutRounding="True" SnapsToDevicePixels="True"
  Loaded="OnLoaded" Closing="OnClosing">
@@ -87,7 +87,7 @@
   </Style>
  </ui:FluentWindow.Resources>
 
- <Grid>
+ <Grid x:Name="Shell">
   <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition/></Grid.RowDefinitions>
 
   <ui:TitleBar Title="llama.cpp 更新器" Grid.Row="0">
@@ -141,20 +141,21 @@
      </ListBox.ItemTemplate>
     </ListBox>
     <Grid Grid.Row="4" Margin="0,10,0,0">
-     <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+     <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
      <ui:Button x:Name="MoreButton" Content="加载更早的版本" Click="MoreClicked" HorizontalAlignment="Stretch">
       <ui:Button.Icon><ui:SymbolIcon Symbol="History24"/></ui:Button.Icon>
      </ui:Button>
      <!-- Kept out of the title bar: WPF-UI treats the whole title bar as a drag area, so buttons there never get clicks. -->
-     <ui:Button x:Name="AboutButton" Grid.Column="1" Margin="8,0,0,0" Padding="12,6" Click="AboutClicked" ToolTip="关于、检查更新与更新日志"
-                AutomationProperties.AutomationId="AboutButton">
+     <ui:Button x:Name="SettingsButton" Grid.Column="1" Margin="6,0,0,0" Padding="10,7" Click="SettingsClicked" ToolTip="设置"
+                AutomationProperties.AutomationId="SettingsButton" AutomationProperties.Name="设置">
+      <ui:SymbolIcon Symbol="Settings24" FontSize="17"/>
+     </ui:Button>
+     <ui:Button x:Name="AboutButton" Grid.Column="2" Margin="6,0,0,0" Padding="10,7" Click="AboutClicked" ToolTip="关于、检查更新与更新日志"
+                AutomationProperties.AutomationId="AboutButton" AutomationProperties.Name="关于">
       <Grid>
-       <StackPanel Orientation="Horizontal">
-        <ui:SymbolIcon Symbol="Info24" FontSize="16" Margin="0,0,6,0"/>
-        <TextBlock x:Name="AboutText" Text="关于" VerticalAlignment="Center"/>
-       </StackPanel>
-       <Ellipse x:Name="UpdateDot" Width="7" Height="7" Fill="{DynamicResource SystemFillColorCriticalBrush}"
-                HorizontalAlignment="Left" VerticalAlignment="Top" Margin="11,-2,0,0" Visibility="Collapsed"/>
+       <ui:SymbolIcon Symbol="Info24" FontSize="17"/>
+       <Ellipse x:Name="UpdateDot" Width="8" Height="8" Fill="{DynamicResource SystemFillColorCriticalBrush}"
+                HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,-3,-4,0" Visibility="Collapsed"/>
       </Grid>
      </ui:Button>
     </Grid>

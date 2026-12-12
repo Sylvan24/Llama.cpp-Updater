@@ -22,7 +22,6 @@ sealed class DiagnosticsWindow : FluentWindow
         ShowInTaskbar = false;
         WindowStartupLocation = WindowStartupLocation.CenterOwner;
         ExtendsContentIntoTitleBar = true;
-        WindowBackdropType = WindowBackdropType.Mica;
         FontFamily = (FontFamily)Application.Current.FindResource("UiFont");
 
         var root = new Grid();
@@ -65,6 +64,7 @@ sealed class DiagnosticsWindow : FluentWindow
         actions.Children.Add(close);
         Grid.SetRow(actions, 2);
         root.Children.Add(actions);
+        Appearance.Attach(this, root);
         Content = root;
     }
 }

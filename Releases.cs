@@ -121,35 +121,21 @@ static class Releases
     const string Downloads = "https://github.com/ggml-org/llama.cpp/releases/download/";
     public const int PageSize = 40;
     static readonly JsonSerializerOptions Web = new(JsonSerializerDefaults.Web);
-    const int SegmentFloor = 8 * 1024 * 1024;
-    const int MaxSegments = 8;
+    const int SegmentFloor = 4 * 1024 * 1024;
     const int BufferSize = 1024 * 1024;
 
-    static readonly HttpClient Http = new(new SocketsHttpHandler
-    {
-        AutomaticDecompression = DecompressionMethods.All,
-        PooledConnectionLifetime = TimeSpan.FromMinutes(5),
-        MaxConnectionsPerServer = 32,
-        EnableMultipleHttp2Connections = true,
-        ConnectTimeout = TimeSpan.FromSeconds(15)
-    })
-    { Timeout = Timeout.InfiniteTimeSpan };
+    static HttpClient Http => Net.Client("github");
 
     static readonly Regex CudaArchive = new(@"^llama-(?<tag>[\w.-]+)-bin-win-cuda-(?<cuda>\d+(?:\.\d+){0,2})-x64\.zip$", RegexOptions.IgnoreCase);
     static readonly Regex TagFormat = new(@"^[A-Za-z0-9][A-Za-z0-9._-]{0,80}$");
     static readonly string CacheFolder = Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "LlamaUpdater", "cache");
 
-    static Releases()
-    {
-        Http.DefaultRequestHeaders.UserAgent.ParseAdd("LlamaUpdater/3");
-        Http.DefaultRequestHeaders.Accept.ParseAdd("application/vnd.github+json");
-    }
-
     /// <summary>Sends API requests with an optional GITHUB_TOKEN; the token never goes to download hosts.</summary>
     static HttpRequestMessage ApiRequest(string url)
     {
         var request = new HttpRequestMessage(HttpMethod.Get, url);
+        request.Headers.Accept.ParseAdd("application/vnd.github+json");
         var token = Environment.GetEnvironmentVariable("GITHUB_TOKEN");
         if (!string.IsNullOrWhiteSpace(token)) request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token.Trim());
         return request;
@@ -268,7 +254,7 @@ static class Releases
         catch (JsonException) { return null; }
     }
 
-    static readonly HttpClient NoRedirect = new(new SocketsHttpHandler { AllowAutoRedirect = false }) { Timeout = TimeSpan.FromSeconds(20) };
+    static HttpClient NoRedirect => Net.Client("github-head", redirect: false, timeout: TimeSpan.FromSeconds(20));
 
     /// <summary>
     /// The latest stable release. Its tag comes from where github.com/…/releases/latest redirects, which costs no API quota;
@@ -279,7 +265,6 @@ static class Releases
         try
         {
             using var request = new HttpRequestMessage(HttpMethod.Get, "https://github.com/ggml-org/llama.cpp/releases/latest");
-            request.Headers.UserAgent.ParseAdd("LlamaUpdater/3");
             using var response = await NoRedirect.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, token);
             var match = Regex.Match(response.Headers.Location?.ToString() ?? "", @"/releases/tag/([^/?#]+)");
             if (match.Success) return await ByTag(Uri.UnescapeDataString(match.Groups[1].Value));
@@ -358,8 +343,9 @@ static class Releases
         using (var handle = File.OpenHandle(path, FileMode.CreateNew, FileAccess.ReadWrite, FileShare.None,
                    FileOptions.Asynchronous, asset.Size))
         {
-            int segments = !ranged || asset.Size < SegmentFloor * 2 ? 1
-                : (int)Math.Clamp(asset.Size / SegmentFloor, 2, MaxSegments);
+            int threads = Math.Clamp(AppSettings.Current.DownloadThreads, 1, 16);
+            int segments = !ranged || threads == 1 || asset.Size < SegmentFloor * 2 ? 1
+                : (int)Math.Clamp(asset.Size / SegmentFloor, 2, threads);
             if (segments == 1)
                 await Stream(uri, handle, 0, asset.Size, ranged, Add, token);
             else

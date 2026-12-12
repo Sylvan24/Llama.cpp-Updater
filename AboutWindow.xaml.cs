@@ -7,23 +7,22 @@ namespace LlamaUpdater;
 public partial class AboutWindow : FluentWindow
 {
     readonly MarkdownRenderer renderer;
-    readonly AppSettings settings;
     readonly Func<AppRelease, Task<bool>> applyUpdate;
     AppRelease? newer;
 
-    internal AboutWindow(AppSettings settings, MarkdownRenderer renderer, Func<AppRelease, Task<bool>> applyUpdate)
+    internal AboutWindow(MarkdownRenderer renderer, Func<AppRelease, Task<bool>> applyUpdate)
     {
         InitializeComponent();
-        this.settings = settings;
+        Appearance.Attach(this, Shell);
         this.renderer = renderer;
         this.applyUpdate = applyUpdate;
         VersionText.Text = $"版本 {SelfUpdate.CurrentText} · .NET 8 · WPF UI";
-        AutoCheckBox.IsChecked = settings.CheckForUpdates;
+        UpdateModeBox.SelectedIndex = (int)AppSettings.Current.Update;
     }
 
     async void OnLoaded(object sender, RoutedEventArgs e)
     {
-        if (SystemParameters.ClientAreaAnimation)
+        if (Motion.Enabled)
         {
             Motion.Enter(Hero, 0, 10, 340);
             Motion.Enter(UpdateCards, 60, 10, 340);
@@ -95,9 +94,10 @@ public partial class AboutWindow : FluentWindow
         try { Releases.OpenInBrowser(SelfUpdate.ProjectUrl); } catch (Exception) { }
     }
 
-    void AutoCheckChanged(object sender, RoutedEventArgs e)
+    void UpdateModeChanged(object sender, System.Windows.Controls.SelectionChangedEventArgs e)
     {
-        settings.CheckForUpdates = AutoCheckBox.IsChecked == true;
-        settings.Save();
+        if (!IsLoaded || UpdateModeBox.SelectedIndex < 0) return;
+        AppSettings.Current.Update = (UpdateMode)UpdateModeBox.SelectedIndex;
+        AppSettings.Current.Save();
     }
 }

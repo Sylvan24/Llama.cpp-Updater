@@ -3,10 +3,10 @@
  xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
  xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml"
  Title="关于" Width="760" Height="720" MinWidth="560" MinHeight="480" ShowInTaskbar="False"
- WindowStartupLocation="CenterOwner" ExtendsContentIntoTitleBar="True" WindowBackdropType="Mica" WindowCornerPreference="Round"
+ WindowStartupLocation="CenterOwner" ExtendsContentIntoTitleBar="True" WindowCornerPreference="Round"
  FontFamily="{StaticResource UiFont}" FontSize="14" Foreground="{DynamicResource TextFillColorPrimaryBrush}"
  TextOptions.TextFormattingMode="Ideal" UseLayoutRounding="True" Loaded="OnLoaded">
- <Grid>
+ <Grid x:Name="Shell">
   <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition/></Grid.RowDefinitions>
   <ui:TitleBar Title="关于" ShowMinimize="False" ShowMaximize="False"/>
 
@@ -48,11 +48,15 @@
     <ui:CardControl.Icon><ui:SymbolIcon Symbol="History24"/></ui:CardControl.Icon>
     <ui:CardControl.Header>
      <StackPanel>
-      <TextBlock Text="启动时自动检查更新" FontWeight="SemiBold"/>
-      <TextBlock Text="发现新版本时在主界面顶部提示，一键下载并替换后自动重启" Style="{StaticResource Caption}" Margin="0,2,0,0"/>
+      <TextBlock Text="自动更新" FontWeight="SemiBold"/>
+      <TextBlock Text="启动时检查本程序的新版本（不消耗 GitHub API 限额）" Style="{StaticResource Caption}" Margin="0,2,0,0"/>
      </StackPanel>
     </ui:CardControl.Header>
-    <ui:ToggleSwitch x:Name="AutoCheckBox" Checked="AutoCheckChanged" Unchecked="AutoCheckChanged"/>
+    <ComboBox x:Name="UpdateModeBox" Width="200" SelectionChanged="UpdateModeChanged">
+     <ComboBoxItem Content="关闭"/>
+     <ComboBoxItem Content="仅提示"/>
+     <ComboBoxItem Content="自动下载并安装"/>
+    </ComboBox>
    </ui:CardControl>
   </StackPanel>
 

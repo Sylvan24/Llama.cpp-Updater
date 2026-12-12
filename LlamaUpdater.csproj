@@ -7,7 +7,7 @@
     <Nullable>enable</Nullable>
     <AssemblyName>LlamaUpdater</AssemblyName>
     <ApplicationIcon>AppIcon.ico</ApplicationIcon>
-    <Version>3.0.2</Version>
+    <Version>3.1.0</Version>
     <EnableCompressionInSingleFile>true</EnableCompressionInSingleFile>
     <IncludeNativeLibrariesForSelfExtract>true</IncludeNativeLibrariesForSelfExtract>
     <DebugType>embedded</DebugType>

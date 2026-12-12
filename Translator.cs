@@ -13,8 +13,7 @@ namespace LlamaUpdater;
 /// </summary>
 static class Translator
 {
-    static readonly HttpClient Http = new(new SocketsHttpHandler { AutomaticDecompression = System.Net.DecompressionMethods.All })
-    { Timeout = Timeout.InfiniteTimeSpan };
+    static HttpClient Http => Net.Client("translate");
     static readonly string CacheFolder = Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "LlamaUpdater", "translations");
 
@@ -166,33 +165,5 @@ static class Translator
         var result = string.Concat(json.RootElement[0].EnumerateArray().Select(segment => segment[0].GetString()));
         if (string.IsNullOrWhiteSpace(result)) throw new IOException("返回空结果。");
         return result.TrimEnd('\n');
-    }
-}
-
-/// <summary>Small persisted preferences.</summary>
-sealed class AppSettings
-{
-    public bool Translate { get; set; }
-    public bool CheckForUpdates { get; set; } = true;
-    public string? SkippedVersion { get; set; }
-    public bool NvidiaOnly { get; set; }
-
-    static readonly string PathName = System.IO.Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "LlamaUpdater", "settings.json");
-
-    public static AppSettings Load()
-    {
-        try { return File.Exists(PathName) ? JsonSerializer.Deserialize<AppSettings>(File.ReadAllText(PathName)) ?? new() : new(); }
-        catch (Exception ex) when (ex is IOException or JsonException) { return new(); }
-    }
-
-    public void Save()
-    {
-        try
-        {
-            Directory.CreateDirectory(System.IO.Path.GetDirectoryName(PathName)!);
-            File.WriteAllText(PathName, JsonSerializer.Serialize(this));
-        }
-        catch (IOException) { }
     }
 }

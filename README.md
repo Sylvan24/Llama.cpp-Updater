@@ -1,6 +1,6 @@
 # llama.cpp 更新器
 
-在 Windows 上一键获取 [ggml-org/llama.cpp](https://github.com/ggml-org/llama.cpp) 官方 CUDA 构建的图形化更新工具。Windows 11 Fluent 风格界面（Mica、跟随系统深浅色与强调色）。
+在 Windows 上一键获取 [ggml-org/llama.cpp](https://github.com/ggml-org/llama.cpp) 官方 CUDA 构建的图形化更新工具。液态玻璃 / Windows 11 云母两种主题，跟随系统深浅色。
 
 ![截图](screenshot.png)
 
@@ -15,6 +15,7 @@
 - **本地诊断**：显卡、驱动、CUDA DLL、运行记录一览，可导出报告。
 - **自我更新**：启动时检查本项目的新版本（不消耗 GitHub API 限额），一键下载、校验、替换并自动重启。
 - **省 API**：条件请求 + 本地缓存，限额用尽时自动显示缓存列表。
+- **设置**：主题风格与颜色模式、动画完整度、渲染方式与帧率、自动更新方式、网络代理（直连 / 系统 / 自定义 HTTP·SOCKS5）、下载线程数、是否保留安装包。
 
 ## 使用
 

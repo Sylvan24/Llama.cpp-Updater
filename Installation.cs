@@ -162,6 +162,26 @@ sealed class Installation
         return $"{cli.Output}\n\nCUDA {installed.Cuda} · {installed.Hashes.Count} 个文件的 SHA-256 与安装记录一致。";
     }
 
+    /// <summary>Folder that keeps downloaded packages when auto-delete is turned off.</summary>
+    public string PackageFolder => Path.Combine(Root, "llama-packages");
+
+    void KeepOrDelete(string[] zips, string tag)
+    {
+        if (AppSettings.Current.DeletePackages)
+        {
+            foreach (var zip in zips) File.Delete(zip);
+            return;
+        }
+        var folder = Path.Combine(PackageFolder, tag);
+        Directory.CreateDirectory(folder);
+        foreach (var zip in zips)
+        {
+            var target = Path.Combine(folder, Path.GetFileName(zip));
+            try { File.Move(zip, target, true); }
+            catch (IOException) { File.Copy(zip, target, true); File.Delete(zip); } // different volume
+        }
+    }
+
     public async Task Install(ReleaseChoice release, Package package, Action<double, string> progress, Action<Transfer> transfer,
         Func<string[], Task<bool>> approveMissingOptions, CancellationToken token, bool downloadRuntime = true)
     {
@@ -189,7 +209,7 @@ sealed class Installation
                     if (CudaRuntime.RequiredFiles(package.Cuda.Major).Any(name => !runtimeNames.Contains(name, NameComparer)))
                         throw new IOException("CUDA 运行库包不完整。");
                 }
-                foreach (var zip in Directory.EnumerateFiles(work, "*.zip")) File.Delete(zip);
+                KeepOrDelete(Directory.EnumerateFiles(work, "*.zip").ToArray(), release.Build.Tag);
                 if (Required.Any(name => !File.Exists(Path.Combine(staged, name)))) throw new IOException("程序包缺少 CLI、Server 或 CUDA 后端。");
                 var result = new ConcurrentDictionary<string, string>(NameComparer);
                 Parallel.ForEach(Directory.EnumerateFiles(staged), new ParallelOptions { MaxDegreeOfParallelism = 4, CancellationToken = token },

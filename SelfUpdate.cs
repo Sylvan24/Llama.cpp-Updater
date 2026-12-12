@@ -29,18 +29,10 @@ static class SelfUpdate
     // Declared first on purpose: static initializers run in textual order and CreateClient reads Current.
     public static Version Current { get; } = typeof(SelfUpdate).Assembly.GetName().Version is { } v
         ? new Version(v.Major, v.Minor, Math.Max(v.Build, 0)) : new Version(0, 0, 0);
-    static readonly HttpClient Http = CreateClient(true);
-    static readonly HttpClient NoRedirect = CreateClient(false);
+    static HttpClient Http => Net.Client("self-update");
+    static HttpClient NoRedirect => Net.Client("self-update", redirect: false);
 
     public static string CurrentText => "v" + Current.ToString(3);
-
-    static HttpClient CreateClient(bool redirect)
-    {
-        var client = new HttpClient(new SocketsHttpHandler { AutomaticDecompression = DecompressionMethods.All, AllowAutoRedirect = redirect })
-        { Timeout = Timeout.InfiniteTimeSpan };
-        client.DefaultRequestHeaders.UserAgent.ParseAdd($"LlamaUpdater/{Current.ToString(3)}");
-        return client;
-    }
 
     public static Version? ParseVersion(string? tag)
     {
