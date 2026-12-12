@@ -110,7 +110,11 @@ static class SelfUpdate
             using var response = await Http.GetAsync($"{RawUrl}/{Uri.EscapeDataString(reference!)}/CHANGELOG.md", timeout.Token);
             if (response.StatusCode == HttpStatusCode.NotFound) continue;
             response.EnsureSuccessStatusCode();
-            return await response.Content.ReadAsStringAsync(timeout.Token);
+            var text = await response.Content.ReadAsStringAsync(timeout.Token);
+            // The About page already titles this section; drop the file's own "# 更新日志" heading.
+            return Regex.Replace(text, @"\A\s*#\s[^
+]*
+", "");
         }
         throw new IOException("仓库中没有 CHANGELOG.md。");
     }
