@@ -39,7 +39,7 @@ public partial class App : Application
         try
         {
             Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-            File.AppendAllText(path, $"{DateTimeOffset.Now:O}  {SelfUpdate.CurrentText}{Environment.NewLine}{exception}{Environment.NewLine}{Environment.NewLine}");
+            File.AppendAllText(path, $"{DateTimeOffset.Now:O}  v{typeof(App).Assembly.GetName().Version}{Environment.NewLine}{exception}{Environment.NewLine}{Environment.NewLine}");
         }
         catch (IOException) { }
         return path;

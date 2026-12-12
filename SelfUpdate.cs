@@ -41,11 +41,12 @@ static class SelfUpdate
     public const string AssetName = "LlamaUpdater.exe";
     const string Api = "https://api.github.com/repos/" + Repo + "/releases";
 
-    static readonly HttpClient Http = CreateClient();
-    static readonly JsonSerializerOptions Web = new(JsonSerializerDefaults.Web);
-
+    // Declared first on purpose: static initializers run in textual order and CreateClient reads Current.
     public static Version Current { get; } = typeof(SelfUpdate).Assembly.GetName().Version is { } v
         ? new Version(v.Major, v.Minor, Math.Max(v.Build, 0)) : new Version(0, 0, 0);
+
+    static readonly HttpClient Http = CreateClient();
+    static readonly JsonSerializerOptions Web = new(JsonSerializerDefaults.Web);
 
     public static string CurrentText => "v" + Current.ToString(3);
 
