@@ -112,9 +112,7 @@ static class SelfUpdate
             response.EnsureSuccessStatusCode();
             var text = await response.Content.ReadAsStringAsync(timeout.Token);
             // The About page already titles this section; drop the file's own "# 更新日志" heading.
-            return Regex.Replace(text, @"\A\s*#\s[^
-]*
-", "");
+            return Regex.Replace(text, @"\A\s*#\s[^\n]*\n", "");
         }
         throw new IOException("仓库中没有 CHANGELOG.md。");
     }
