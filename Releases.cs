@@ -193,59 +193,112 @@ static class Releases
         return packages.OrderByDescending(p => p.Cuda).ToArray();
     }
 
-    record CachedPage(string? ETag, string Json);
+    record CachedPage(string? ETag, string Json, DateTimeOffset? Fetched = null);
 
-    /// <summary>Reads a release page. Uses an ETag cache so an unchanged list costs no rate limit and almost no bandwidth.</summary>
-    public static async Task<Release[]> List(int page, CancellationToken token = default)
+    /// <summary>Set when the last API read had to fall back to the local cache (quota exhausted or offline).</summary>
+    public static string? StaleWarning { get; private set; }
+
+    static string CachePath(string name) => Path.Combine(CacheFolder, Regex.Replace(name, @"[^\w.-]", "_") + ".json");
+
+    static CachedPage? ReadCache(string name)
     {
-        var url = $"{Api}?per_page={PageSize}&page={page}";
-        var cachePath = Path.Combine(CacheFolder, $"releases-{page}.json");
-        CachedPage? cached = null;
-        try { if (File.Exists(cachePath)) cached = JsonSerializer.Deserialize<CachedPage>(await File.ReadAllTextAsync(cachePath, token)); }
-        catch (Exception ex) when (ex is IOException or JsonException) { }
-
-        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
-        timeout.CancelAfter(TimeSpan.FromSeconds(30));
-        using var request = ApiRequest(url);
-        if (cached?.ETag is { } etag) request.Headers.TryAddWithoutValidation("If-None-Match", etag);
-        using var response = await Http.SendAsync(request, timeout.Token);
-        if (response.StatusCode == HttpStatusCode.NotModified && cached is not null)
-            return JsonSerializer.Deserialize<Release[]>(cached.Json, Web) ?? [];
-        await EnsureApiSuccess(response);
-        var json = await response.Content.ReadAsStringAsync(timeout.Token);
-        var releases = JsonSerializer.Deserialize<Release[]>(json, Web) ?? [];
         try
         {
-            Directory.CreateDirectory(CacheFolder);
-            await File.WriteAllTextAsync(cachePath, JsonSerializer.Serialize(new CachedPage(response.Headers.ETag?.ToString(), json)), token);
+            var path = CachePath(name);
+            return File.Exists(path) ? JsonSerializer.Deserialize<CachedPage>(File.ReadAllText(path)) : null;
         }
-        catch (IOException) { }
-        return releases;
+        catch (Exception ex) when (ex is IOException or JsonException or UnauthorizedAccessException) { return null; }
+    }
+
+    /// <summary>
+    /// GET an API URL with a disk cache. Revalidation uses If-None-Match: per GitHub's docs a 304 answer does not count
+    /// against the rate limit. When the quota is gone or the network fails, the cached copy is served instead.
+    /// <paramref name="fresh"/> lets callers skip the request entirely for data that can no longer change.
+    /// </summary>
+    static async Task<string?> GetCached(string url, string name, CancellationToken token, Func<CachedPage, bool>? fresh = null)
+    {
+        var cached = ReadCache(name);
+        if (cached is not null && fresh?.Invoke(cached) == true) return cached.Json;
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
+        timeout.CancelAfter(TimeSpan.FromSeconds(30));
+        HttpResponseMessage response;
+        using (var request = ApiRequest(url))
+        {
+            if (cached?.ETag is { } etag) request.Headers.TryAddWithoutValidation("If-None-Match", etag);
+            try { response = await Http.SendAsync(request, timeout.Token); }
+            catch (Exception ex) when (cached is not null && !token.IsCancellationRequested && ex is HttpRequestException or OperationCanceledException)
+            {
+                StaleWarning = "无法连接 GitHub，显示的是本地缓存。";
+                return cached.Json;
+            }
+        }
+        using (response)
+        {
+            if (response.StatusCode == HttpStatusCode.NotModified && cached is not null) return cached.Json;
+            if (response.StatusCode == HttpStatusCode.NotFound) return null;
+            try { await EnsureApiSuccess(response); }
+            catch (IOException failure) when (cached is not null)
+            {
+                StaleWarning = failure.Message + " 当前显示的是本地缓存。";
+                return cached.Json;
+            }
+            var json = await response.Content.ReadAsStringAsync(timeout.Token);
+            try
+            {
+                Directory.CreateDirectory(CacheFolder);
+                await File.WriteAllTextAsync(CachePath(name), JsonSerializer.Serialize(new CachedPage(response.Headers.ETag?.ToString(), json, DateTimeOffset.UtcNow)), token);
+            }
+            catch (IOException) { }
+            return json;
+        }
+    }
+
+    /// <summary>Reads a release page through the conditional-request cache.</summary>
+    public static async Task<Release[]> List(int page, CancellationToken token = default)
+    {
+        if (page == 1) StaleWarning = null;
+        var json = await GetCached($"{Api}?per_page={PageSize}&page={page}", $"releases-{page}", token);
+        return json is null ? [] : JsonSerializer.Deserialize<Release[]>(json, Web) ?? [];
     }
 
     /// <summary>The first page from the local cache, for an instant first paint before the network answers.</summary>
     public static Release[]? CachedFirstPage()
     {
-        try
-        {
-            var path = Path.Combine(CacheFolder, "releases-1.json");
-            if (!File.Exists(path)) return null;
-            var cached = JsonSerializer.Deserialize<CachedPage>(File.ReadAllText(path));
-            return cached is null ? null : JsonSerializer.Deserialize<Release[]>(cached.Json, Web);
-        }
-        catch (Exception ex) when (ex is IOException or JsonException) { return null; }
+        try { return ReadCache("releases-1") is { } cached ? JsonSerializer.Deserialize<Release[]>(cached.Json, Web) : null; }
+        catch (JsonException) { return null; }
     }
 
-    public static Task<Release> LatestStable(CancellationToken token = default) => GetApi<Release>($"{Api}/latest", token);
+    static readonly HttpClient NoRedirect = new(new SocketsHttpHandler { AllowAutoRedirect = false }) { Timeout = TimeSpan.FromSeconds(20) };
+
+    /// <summary>
+    /// The latest stable release. Its tag comes from where github.com/…/releases/latest redirects, which costs no API quota;
+    /// the release itself then comes from the (cached) per-tag lookup.
+    /// </summary>
+    public static async Task<Release> LatestStable(CancellationToken token = default)
+    {
+        try
+        {
+            using var request = new HttpRequestMessage(HttpMethod.Get, "https://github.com/ggml-org/llama.cpp/releases/latest");
+            request.Headers.UserAgent.ParseAdd("LlamaUpdater/3");
+            using var response = await NoRedirect.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, token);
+            var match = Regex.Match(response.Headers.Location?.ToString() ?? "", @"/releases/tag/([^/?#]+)");
+            if (match.Success) return await ByTag(Uri.UnescapeDataString(match.Groups[1].Value));
+        }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException && !token.IsCancellationRequested) { }
+        var json = await GetCached($"{Api}/latest", "latest", token) ?? throw new IOException("GitHub 未返回稳定版信息。");
+        return JsonSerializer.Deserialize<Release>(json, Web) ?? throw new IOException("GitHub 未返回稳定版信息。");
+    }
 
     static async Task<Release> ByTag(string tag)
     {
         if (!TagFormat.IsMatch(tag)) throw new IOException("请输入 GitHub Release 标签，例如 b12977 或 v1.1.1。");
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
-        using var response = await Http.SendAsync(ApiRequest($"{Api}/tags/{Uri.EscapeDataString(tag)}"), timeout.Token);
-        if (response.StatusCode == HttpStatusCode.NotFound) throw new IOException($"官方 Releases 中未找到 {tag}。");
-        await EnsureApiSuccess(response);
-        return await response.Content.ReadFromJsonAsync<Release>(timeout.Token) ?? throw new IOException("GitHub 未返回版本信息。");
+        // A b-build that has been out for a day has all its assets uploaded and never changes again.
+        static bool Settled(CachedPage page) => page.Fetched is { } at && DateTimeOffset.UtcNow - at < TimeSpan.FromDays(30) &&
+            JsonSerializer.Deserialize<Release>(page.Json, Web) is { Tag: var t, Published: var p } &&
+            t.StartsWith('b') && at - p > TimeSpan.FromDays(1);
+        var json = await GetCached($"{Api}/tags/{Uri.EscapeDataString(tag)}", "tag-" + tag, CancellationToken.None, Settled)
+            ?? throw new IOException($"官方 Releases 中未找到 {tag}。");
+        return JsonSerializer.Deserialize<Release>(json, Web) ?? throw new IOException("GitHub 未返回版本信息。");
     }
 
     public static async Task<ReleaseChoice> Resolve(Release release)

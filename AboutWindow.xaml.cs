@@ -42,22 +42,23 @@ public partial class AboutWindow : FluentWindow
         StateDetail.Text = SelfUpdate.ProjectUrl;
         try
         {
-            var history = await SelfUpdate.History();
-            newer = SelfUpdate.Newer(history);
+            var latest = await SelfUpdate.Latest();
+            newer = SelfUpdate.IsNewer(latest) ? latest : null;
             if (newer is not null)
             {
                 StateIcon.Symbol = SymbolRegular.ArrowCircleDown24;
                 StateTitle.Text = $"发现新版本 {newer.Tag}";
-                StateDetail.Text = $"当前 {SelfUpdate.CurrentText} · 下载 {newer.Executable!.Size / 1048576d:F0} MB · 完成后自动重启";
+                StateDetail.Text = $"当前 {SelfUpdate.CurrentText} · 下载 {newer.Size / 1048576d:F0} MB · 完成后自动重启";
                 UpdateButton.Visibility = Visibility.Visible;
             }
             else
             {
                 StateIcon.Symbol = SymbolRegular.CheckmarkCircle24;
                 StateTitle.Text = "已是最新版本";
-                StateDetail.Text = history.Length == 0 ? "项目尚未发布任何版本" : $"最新发布 {history[0].Tag} · 检查于 {DateTime.Now:HH:mm}";
+                StateDetail.Text = latest is null ? "项目尚未发布任何版本" : $"最新发布 {latest.Tag} · 检查于 {DateTime.Now:HH:mm}";
             }
-            NotesViewer.Document = Render(history.Length == 0 ? "暂无发布记录。" : SelfUpdate.Changelog(history));
+            try { NotesViewer.Document = Render(await SelfUpdate.Changelog(latest?.Tag)); }
+            catch (Exception) { NotesViewer.Document = Render($"无法读取更新日志。\n\n[在浏览器中查看]({SelfUpdate.ProjectUrl}/releases)"); }
         }
         catch (Exception failure)
         {

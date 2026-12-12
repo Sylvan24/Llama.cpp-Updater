@@ -339,7 +339,7 @@ public partial class MainWindow : FluentWindow
             var pageTask = Releases.List(1);
             var stableTask = Releases.LatestStable();
             // If the page request fails first, this task is never awaited; observe its failure so it is not rethrown later.
-            stableTask.ContinueWith(t => t.Exception?.Handle(ex => true), TaskContinuationOptions.OnlyOnFaulted);
+            var observed = stableTask.ContinueWith(t => t.Exception?.Handle(ex => true), TaskContinuationOptions.OnlyOnFaulted);
             if (readLocal)
             {
                 try { await ReadLocal(); }
@@ -357,6 +357,7 @@ public partial class MainWindow : FluentWindow
             Populate(parsed, raw.Length < Releases.PageSize);
             UpdateControls();
             if (localProblem is not null) Notify("本地状态需要处理", localProblem, InfoBarSeverity.Warning);
+            else if (Releases.StaleWarning is { } stale) Notify("正在使用缓存的版本列表", stale, InfoBarSeverity.Warning);
             return null;
         }, quiet: true);
     }
@@ -891,15 +892,14 @@ public partial class MainWindow : FluentWindow
     {
         try
         {
-            var history = await SelfUpdate.History();
-            var newer = SelfUpdate.Newer(history);
-            if (newer is null) return;
-            pendingUpdate = newer;
+            var newer = await SelfUpdate.Latest();
+            if (!SelfUpdate.IsNewer(newer)) return;
+            pendingUpdate = newer!;
             UpdateDot.Visibility = Visibility.Visible;
             AboutText.Text = "有更新";
-            if (newer.Tag == settings.SkippedVersion) return;
+            if (newer!.Tag == settings.SkippedVersion) return;
             UpdateTitle.Text = $"llama.cpp 更新器有新版本 {newer.Tag}";
-            UpdateDetail.Text = $"当前 {SelfUpdate.CurrentText} · {newer.Executable!.Size / 1048576d:F0} MB · 一键下载替换，完成后自动重启";
+            UpdateDetail.Text = $"当前 {SelfUpdate.CurrentText} · {newer.Size / 1048576d:F0} MB · 一键下载替换，完成后自动重启";
             UpdateBanner.Visibility = Visibility.Visible;
             if (Animate) Motion.Enter(UpdateBanner, 0, -12, 380);
         }
